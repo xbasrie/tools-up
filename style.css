@@ -190,6 +190,19 @@ body {
 .parent-menu {
     cursor: pointer;
     justify-content: space-between;
+    width: 100%;
+    background: none;
+    border: none;
+    font: inherit;
+    text-align: left;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+}
+.menu-group.has-active .parent-menu {
+    color: var(--sidebar-on-bg);
+}
+.sub-menu-close {
+    display: none;
 }
 .sub-menu {
     display: none;
@@ -486,17 +499,33 @@ tbody tr:hover { background-color: rgba(255, 255, 255, 0.05); }
     }
     .sidebar::before { display: none; }
     .logo, .user-profile { display: none; }
-    .menu { flex-direction: row; width: 100%; justify-content: space-around; padding: 0.5rem; overflow-y: visible; }
-    .menu-item { padding: 0.8rem; border-radius: 16px; flex-direction: column; gap: 0.2rem; }
+    .menu { flex-direction: row; width: 100%; justify-content: space-around; padding: 0.5rem; overflow: visible; }
+    /* Semua item bottom nav berbagi lebar rata dan tidak boleh meluber keluar
+       layar, supaya tombol Alat PDF selalu terlihat dan bisa diketuk untuk
+       menutup sub-menu (termasuk saat font ikon belum termuat). */
+    .menu > .menu-item, .menu > .menu-group { flex: 1 1 0; min-width: 0; }
+    .menu-item { padding: 0.8rem; border-radius: 16px; flex-direction: column; gap: 0.2rem; align-items: center; overflow: hidden; }
     .menu-item .text { display: none; }
-    .parent-menu > div { gap: 0 !important; }
+    .menu-item .icon { max-width: 100%; overflow: hidden; }
+    .menu-item:hover { transform: none; }
+    .parent-menu { justify-content: center; }
+    .parent-menu > div { gap: 0 !important; min-width: 0; }
     .parent-menu .expand-icon { display: none; }
+    .menu-group.has-active .parent-menu { background-color: rgba(255, 255, 255, 0.1); }
     .sub-menu {
-        position: absolute; bottom: calc(100%); left: 0; width: 100%;
+        position: absolute; bottom: 100%; left: 0; width: 100%; z-index: 1001;
         background: var(--sidebar-bg); padding: 0.5rem; margin: 0;
         flex-direction: column; gap: 0; border-radius: 24px 24px 0 0;
         max-height: 70vh;
         overflow-y: auto;
+        box-shadow: 0 -8px 24px rgba(0,0,0,0.35);
+    }
+    .sub-menu-close {
+        display: flex; align-items: center; justify-content: space-between;
+        width: 100%; padding: 0.8rem 1.5rem; background: none; border: none;
+        color: var(--sidebar-on-bg); font: inherit; font-weight: 700;
+        cursor: pointer; -webkit-tap-highlight-color: transparent;
+        touch-action: manipulation;
     }
     .sub-menu .menu-item { flex-direction: row; justify-content: flex-start; padding: 1rem 1.5rem; gap: 1rem; }
     .sub-menu .menu-item .text { display: block; font-size: 1rem; }

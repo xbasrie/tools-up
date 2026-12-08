@@ -29,14 +29,18 @@ document.addEventListener("DOMContentLoaded", () => {
             <span class="text">Bulk Download GDrive</span>
         </a>
         <div class="menu-group">
-            <div class="menu-item parent-menu" onclick="this.parentElement.classList.toggle('open')">
+            <button type="button" class="menu-item parent-menu" aria-haspopup="true" aria-expanded="false" aria-controls="alat-pdf-submenu">
                 <div style="display: flex; align-items: center; gap: 1.2rem;">
                     <span class="material-symbols-outlined icon">picture_as_pdf</span>
                     <span class="text">Alat PDF</span>
                 </div>
                 <span class="material-symbols-outlined expand-icon" style="font-size: 1.2rem; transition: transform 0.3s;">expand_more</span>
-            </div>
-            <div class="sub-menu">
+            </button>
+            <div class="sub-menu" id="alat-pdf-submenu">
+                <button type="button" class="sub-menu-close" aria-label="Tutup menu Alat PDF">
+                    <span>Alat PDF</span>
+                    <span class="material-symbols-outlined" aria-hidden="true">close</span>
+                </button>
                 <a href="compress-pdf.html" class="menu-item">
                     <span class="material-symbols-outlined icon">compress</span>
                     <span class="text">Kompres PDF</span>
@@ -62,7 +66,44 @@ document.addEventListener("DOMContentLoaded", () => {
     const container = document.getElementById('sidebar-container');
     if (container) {
         container.innerHTML = sidebarHTML;
-        
+
+        const menuGroup = container.querySelector('.menu-group');
+        const parentMenu = container.querySelector('.parent-menu');
+        const closeButton = container.querySelector('.sub-menu-close');
+        // Di mobile sub-menu tampil sebagai sheet full-width di atas bottom nav,
+        // jadi tidak boleh terbuka sendiri saat halaman dimuat / layar menyempit.
+        const mobileQuery = window.matchMedia('(max-width: 768px)');
+
+        const setMenuOpen = (open) => {
+            menuGroup.classList.toggle('open', open);
+            parentMenu.setAttribute('aria-expanded', String(open));
+        };
+
+        parentMenu.addEventListener('click', () => {
+            setMenuOpen(!menuGroup.classList.contains('open'));
+        });
+        closeButton.addEventListener('click', () => setMenuOpen(false));
+
+        // Klik di luar grup menu / tekan Escape menutup sub-menu.
+        document.addEventListener('click', (event) => {
+            if (menuGroup.classList.contains('open') && !menuGroup.contains(event.target)) {
+                setMenuOpen(false);
+            }
+        });
+        document.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') setMenuOpen(false);
+        });
+
+        // Pindah ke ukuran mobile (resize/rotasi) selalu mulai dari tertutup.
+        const onBreakpointChange = (event) => {
+            if (event.matches) setMenuOpen(false);
+        };
+        if (mobileQuery.addEventListener) {
+            mobileQuery.addEventListener('change', onBreakpointChange);
+        } else if (mobileQuery.addListener) {
+            mobileQuery.addListener(onBreakpointChange);
+        }
+
         // Set active class based on current URL
         let currentPath = window.location.pathname;
         const menuItems = document.querySelectorAll('.menu-item[href]');
@@ -80,10 +121,15 @@ document.addEventListener("DOMContentLoaded", () => {
                 item.classList.add('active');
                 isActiveSet = true;
                 
-                // If it's inside a sub-menu, open the parent group
+                // If it's inside a sub-menu, mark the parent group and only
+                // auto-open it on desktop; on mobile it stays closed so the
+                // sheet does not pop up by itself on every PDF tool page.
                 const parentGroup = item.closest('.menu-group');
                 if (parentGroup) {
-                    parentGroup.classList.add('open');
+                    parentGroup.classList.add('has-active');
+                    if (!mobileQuery.matches) {
+                        setMenuOpen(true);
+                    }
                 }
             }
         });

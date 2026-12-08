@@ -152,6 +152,60 @@
             font-size: 0.9rem;
             color: var(--text-muted);
         }
+        .target-controls {
+            display: none;
+            margin-top: 1rem;
+        }
+        .radio-card:has(input[type="radio"]:checked) .target-controls {
+            display: block;
+        }
+        .target-input-row {
+            display: flex;
+            gap: 0.5rem;
+            align-items: center;
+        }
+        .target-input-row input[type="number"],
+        .target-input-row select {
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(0, 229, 255, 0.4);
+            border-radius: 8px;
+            color: #f8fafc;
+            font: inherit;
+            font-size: 1rem;
+            font-weight: 600;
+            padding: 0.55rem 0.7rem;
+            min-width: 0;
+        }
+        .target-input-row input[type="number"] {
+            width: 6.5rem;
+        }
+        .target-input-row select option {
+            background: #0f172a;
+        }
+        .target-presets {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.4rem;
+            margin-top: 0.7rem;
+        }
+        .target-preset {
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+            border-radius: 999px;
+            color: #cbd5e1;
+            cursor: pointer;
+            font: inherit;
+            font-size: 0.82rem;
+            font-weight: 600;
+            padding: 0.3rem 0.75rem;
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+        .target-preset.active {
+            background: rgba(0, 229, 255, 0.18);
+            border-color: rgba(0, 229, 255, 0.7);
+            color: #f8fafc;
+        }
         @media (max-width: 768px) {
             .mode-selection {
                 flex-direction: column;
@@ -206,11 +260,26 @@
                         </label>
 
                         <label class="radio-card">
-                            <input type="radio" name="compressMode" value="500kb">
+                            <input type="radio" name="compressMode" value="target">
                             <div class="radio-content">
                                 <span class="material-symbols-outlined icon">folder_zip</span>
-                                <h4>Paksa &lt; 500KB</h4>
-                                <p>Ukuran sangat kecil (cocok untuk sscn/web), kualitas akan menurun.</p>
+                                <h4>Target Ukuran</h4>
+                                <p>Tentukan sendiri ukuran maksimal hasil per file, misalnya untuk batas upload aplikasi. Kualitas menyesuaikan.</p>
+                            </div>
+                            <div class="target-controls">
+                                <div class="target-input-row">
+                                    <input type="number" id="targetSizeValue" value="500" min="10" step="any" inputmode="decimal" aria-label="Ukuran maksimal">
+                                    <select id="targetSizeUnit" aria-label="Satuan ukuran">
+                                        <option value="KB" selected>KB</option>
+                                        <option value="MB">MB</option>
+                                    </select>
+                                </div>
+                                <div class="target-presets">
+                                    <button type="button" class="target-preset" data-value="200" data-unit="KB">200KB</button>
+                                    <button type="button" class="target-preset active" data-value="500" data-unit="KB">500KB</button>
+                                    <button type="button" class="target-preset" data-value="1" data-unit="MB">1MB</button>
+                                    <button type="button" class="target-preset" data-value="2" data-unit="MB">2MB</button>
+                                </div>
                             </div>
                         </label>
                     </div>
@@ -245,7 +314,7 @@
                         </div>
                         <div>
                             <h3 class="result-title" style="font-size: 1.5rem; font-weight: 700;">Kompresi Selesai</h3>
-                            <p class="result-subtitle" style="color: var(--text-secondary); margin-top: 0.3rem;">Semua file berhasil dikompresi di bawah 500KB.</p>
+                            <p class="result-subtitle" id="resultSubtitle" style="color: var(--text-secondary); margin-top: 0.3rem;">Semua file selesai dikompresi.</p>
                         </div>
                     </div>
                     
@@ -269,7 +338,41 @@
                 const btnCompress = document.getElementById('btnCompress');
                 const resultContainer = document.getElementById('resultContainer');
                 const resultList = document.getElementById('resultList');
+                const resultSubtitle = document.getElementById('resultSubtitle');
                 const btnReset = document.getElementById('btnReset');
+                const targetSizeValue = document.getElementById('targetSizeValue');
+                const targetSizeUnit = document.getElementById('targetSizeUnit');
+                const targetPresets = document.querySelectorAll('.target-preset');
+
+                function syncTargetPresets() {
+                    targetPresets.forEach(preset => {
+                        preset.classList.toggle('active',
+                            preset.dataset.value === targetSizeValue.value &&
+                            preset.dataset.unit === targetSizeUnit.value);
+                    });
+                }
+
+                targetPresets.forEach(preset => {
+                    preset.addEventListener('click', (event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        document.querySelector('input[name="compressMode"][value="target"]').checked = true;
+                        targetSizeValue.value = preset.dataset.value;
+                        targetSizeUnit.value = preset.dataset.unit;
+                        syncTargetPresets();
+                    });
+                });
+                targetSizeValue.addEventListener('input', syncTargetPresets);
+                targetSizeUnit.addEventListener('change', syncTargetPresets);
+
+                // Target ukuran maksimal per file dalam byte, atau null bila tidak valid.
+                function getTargetSizeBytes() {
+                    const value = parseFloat(String(targetSizeValue.value).replace(',', '.'));
+                    if (!Number.isFinite(value) || value <= 0) return null;
+                    const bytes = value * (targetSizeUnit.value === 'MB' ? 1024 * 1024 : 1024);
+                    if (bytes < 10 * 1024 || bytes > 50 * 1024 * 1024) return null;
+                    return Math.floor(bytes);
+                }
                 
                 let selectedFiles = [];
 
@@ -379,7 +482,15 @@
                 // Process Compression via API
                 btnCompress.addEventListener('click', async () => {
                     if (selectedFiles.length === 0) return;
-                    
+
+                    const selectedMode = document.querySelector('input[name="compressMode"]:checked').value;
+                    const targetSize = selectedMode === 'target' ? getTargetSizeBytes() : null;
+                    if (selectedMode === 'target' && targetSize === null) {
+                        alert('Isi target ukuran antara 10KB sampai 50MB.');
+                        targetSizeValue.focus();
+                        return;
+                    }
+
                     btnCompress.disabled = true;
                     btnCompress.innerHTML = '<span class="material-symbols-outlined" style="animation: spin 1s linear infinite;">hourglass_empty</span> <span>Memproses...</span>';
                     
@@ -389,7 +500,14 @@
                     pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.worker.min.js';
                     const { jsPDF } = window.jspdf;
 
-                    async function clientCompressPDF(file, updateProgress, mode) {
+                    async function clientCompressPDF(file, updateProgress, mode, targetSize) {
+                        // Sudah di bawah target: kembalikan file asli apa adanya,
+                        // jangan dirusak jadi gambar hasil render ulang.
+                        if (mode === 'target' && file.size <= targetSize) {
+                            updateProgress('100%');
+                            return { blob: file, targetMet: true, alreadyUnderTarget: true };
+                        }
+
                         const arrayBuffer = await file.arrayBuffer();
                         const pdfDoc = await pdfjsLib.getDocument(arrayBuffer).promise;
                         const numPages = pdfDoc.numPages;
@@ -397,20 +515,23 @@
                         let quality = 0.8;
                         let scale = 2.0;
                         let maxAttempts = 1;
-                        const targetSize = 499 * 1024;
 
                         if (mode === 'light') {
                             quality = 0.9;
                             scale = 2.0;
-                            maxAttempts = 1;
                         } else if (mode === 'medium') {
                             quality = 0.7;
                             scale = 1.5;
-                            maxAttempts = 1;
-                        } else if (mode === '500kb') {
-                            quality = 0.7;
-                            scale = 1.5;
-                            maxAttempts = 5;
+                        } else if (mode === 'target') {
+                            maxAttempts = 8;
+                            // Titik awal dari jatah ukuran per halaman, supaya
+                            // target besar tidak buram dan target kecil langsung agresif.
+                            const budgetPerPage = targetSize / numPages;
+                            if (budgetPerPage >= 400 * 1024) { quality = 0.85; scale = 1.8; }
+                            else if (budgetPerPage >= 200 * 1024) { quality = 0.75; scale = 1.5; }
+                            else if (budgetPerPage >= 100 * 1024) { quality = 0.65; scale = 1.3; }
+                            else if (budgetPerPage >= 50 * 1024) { quality = 0.55; scale = 1.1; }
+                            else { quality = 0.45; scale = 0.9; }
                         }
 
                         let blob = null;
@@ -447,34 +568,43 @@
                             }
 
                             blob = newPdf.output('blob');
-                            
-                            if (mode === '500kb') {
-                                if (blob.size <= targetSize) {
-                                    break; // Target reached
-                                } else {
-                                    quality -= 0.2;
-                                    scale -= 0.3;
-                                    if (quality < 0.2) quality = 0.2;
-                                    if (scale < 0.8) scale = 0.8;
-                                    attempts++;
-                                }
-                            } else {
+                            attempts++;
+
+                            if (mode !== 'target' || blob.size <= targetSize) {
                                 break;
                             }
+
+                            // Masih di atas target: turunkan kualitas sebanding
+                            // selisihnya, baru turunkan skala bila kualitas sudah
+                            // mendekati batas bawah yang masih terbaca.
+                            const ratio = targetSize / blob.size;
+                            if (quality > 0.35) {
+                                quality = Math.max(0.3, quality * Math.max(0.55, Math.sqrt(ratio)));
+                            } else if (scale > 0.6) {
+                                scale = Math.max(0.6, scale * Math.max(0.7, Math.sqrt(ratio)));
+                                quality = Math.max(0.25, quality * 0.9);
+                            } else {
+                                break; // Sudah di batas minimum, target tidak tercapai.
+                            }
                         }
-                        
-                        // If standard compression somehow made it larger, return original (except if forced 500kb)
-                        if (mode !== '500kb' && blob.size >= file.size) {
-                            return file;
+
+                        // If standard compression somehow made it larger, return original
+                        if (mode !== 'target' && blob.size >= file.size) {
+                            return { blob: file, targetMet: null, alreadyUnderTarget: false };
                         }
-                        
-                        return blob;
+
+                        return {
+                            blob,
+                            targetMet: mode === 'target' ? blob.size <= targetSize : null,
+                            alreadyUnderTarget: false
+                        };
                     }
 
                     let completedCount = 0;
+                    let targetMetCount = 0;
+                    let failedCount = 0;
                     resultList.innerHTML = '';
-                    const selectedMode = document.querySelector('input[name="compressMode"]:checked').value;
-                    
+
                     // Process files sequentially to avoid freezing browser UI with heavy canvas tasks
                     for (let index = 0; index < selectedFiles.length; index++) {
                         const file = selectedFiles[index];
@@ -482,16 +612,29 @@
                         progressFill.style.width = '10%'; 
 
                         try {
-                            const compressedBlob = await clientCompressPDF(file, (prog) => {
+                            const result = await clientCompressPDF(file, (prog) => {
                                 progressFill.style.width = prog;
-                            }, selectedMode);
+                            }, selectedMode, targetSize);
+                            const compressedBlob = result.blob;
 
                             progressFill.style.width = '100%';
-                            
+
                             const downloadUrl = window.URL.createObjectURL(compressedBlob);
                             const compressedSize = compressedBlob.size;
-                            
+
                             completedCount++;
+                            if (result.targetMet) targetMetCount++;
+
+                            let statusHtml = '';
+                            if (selectedMode === 'target') {
+                                if (result.alreadyUnderTarget) {
+                                    statusHtml = `<p style="color: #34d399; font-size: 0.85rem;">Sudah di bawah target ${formatBytes(targetSize)}, file asli dipertahankan.</p>`;
+                                } else if (result.targetMet) {
+                                    statusHtml = `<p style="color: #34d399; font-size: 0.85rem;">Target tercapai (maksimal ${formatBytes(targetSize)}).</p>`;
+                                } else {
+                                    statusHtml = `<p style="color: #fbbf24; font-size: 0.85rem;">Target ${formatBytes(targetSize)} belum tercapai, ini ukuran terkecil yang masih terbaca.</p>`;
+                                }
+                            }
 
                             const resItem = document.createElement('div');
                             resItem.className = 'file-item';
@@ -506,6 +649,7 @@
                                             <del style="color: var(--text-muted); margin-right: 8px;">${formatBytes(file.size)}</del> 
                                             <strong>${formatBytes(compressedSize)}</strong>
                                         </p>
+                                        ${statusHtml}
                                     </div>
                                 </div>
                                 <a href="${downloadUrl}" download="compressed-${file.name}" class="btn-download">
@@ -516,11 +660,19 @@
                         } catch (error) {
                             console.error('Error compressing file', file.name, error);
                             progressFill.style.background = 'var(--danger)';
+                            failedCount++;
                         }
                     }
 
                     // All files completed
                     setTimeout(() => {
+                        if (selectedMode === 'target') {
+                            resultSubtitle.textContent = `${targetMetCount} dari ${completedCount} file mencapai target maksimal ${formatBytes(targetSize)}.` +
+                                (failedCount ? ` ${failedCount} file gagal diproses.` : '');
+                        } else {
+                            resultSubtitle.textContent = `${completedCount} file selesai dikompresi.` +
+                                (failedCount ? ` ${failedCount} file gagal diproses.` : '');
+                        }
                         fileListContainer.style.display = 'none';
                         resultContainer.style.display = 'block';
                         resultContainer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });

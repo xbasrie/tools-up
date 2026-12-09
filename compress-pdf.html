@@ -13,6 +13,8 @@
     <!-- PDF Libraries for Client-Side Compression -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <!-- JSZip for Bulk ZIP Download -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <!-- Custom CSS -->
     <link rel="stylesheet" href="style.css">
     <style>
@@ -103,6 +105,51 @@
             background: var(--success);
             color: var(--bg-primary);
             box-shadow: 0 0 15px rgba(0,230,118,0.4);
+        }
+        .result-toolbar {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            flex-wrap: wrap;
+            margin-bottom: 1rem;
+        }
+        .select-all-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            cursor: pointer;
+            font-weight: 500;
+            color: var(--text-secondary);
+        }
+        .btn-download-all {
+            background: var(--success);
+            color: var(--bg-primary);
+            border: 1px solid var(--success);
+            padding: 0.7rem 1.4rem;
+            border-radius: 8px;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-weight: 600;
+            font-size: 0.95rem;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-family: inherit;
+        }
+        .btn-download-all:hover:not(:disabled) {
+            box-shadow: 0 0 15px rgba(0,230,118,0.4);
+        }
+        .btn-download-all:disabled {
+            opacity: 0.6;
+            cursor: wait;
+        }
+        .result-checkbox {
+            width: 1.15rem;
+            height: 1.15rem;
+            accent-color: var(--success);
+            cursor: pointer;
+            flex-shrink: 0;
         }
         .mode-selection {
             display: flex;
@@ -318,6 +365,17 @@
                         </div>
                     </div>
                     
+                    <div id="resultToolbar" class="result-toolbar">
+                        <label class="select-all-label">
+                            <input type="checkbox" id="chkSelectAll" class="result-checkbox" checked>
+                            <span id="selectAllText">Pilih semua</span>
+                        </label>
+                        <button type="button" id="btnDownloadAll" class="btn-download-all">
+                            <span class="material-symbols-outlined">folder_zip</span>
+                            <span id="btnDownloadAllText">Unduh Semua (ZIP)</span>
+                        </button>
+                    </div>
+
                     <div id="resultList" style="display: flex; flex-direction: column; gap: 1rem; margin-bottom: 2rem;">
                         <!-- Compressed files result injected here -->
                     </div>
@@ -340,6 +398,11 @@
                 const resultList = document.getElementById('resultList');
                 const resultSubtitle = document.getElementById('resultSubtitle');
                 const btnReset = document.getElementById('btnReset');
+                const resultToolbar = document.getElementById('resultToolbar');
+                const chkSelectAll = document.getElementById('chkSelectAll');
+                const selectAllText = document.getElementById('selectAllText');
+                const btnDownloadAll = document.getElementById('btnDownloadAll');
+                const btnDownloadAllText = document.getElementById('btnDownloadAllText');
                 const targetSizeValue = document.getElementById('targetSizeValue');
                 const targetSizeUnit = document.getElementById('targetSizeUnit');
                 const targetPresets = document.querySelectorAll('.target-preset');
@@ -375,6 +438,88 @@
                 }
                 
                 let selectedFiles = [];
+                // Hasil kompresi yang siap diunduh: { name, blob }
+                let compressedResults = [];
+
+                // Toolbar unduh banyak file sekaligus (ZIP). Hanya tampil
+                // bila hasil lebih dari satu file.
+                function updateDownloadAllButton() {
+                    const checkboxes = resultList.querySelectorAll('.result-select');
+                    const checkedCount = resultList.querySelectorAll('.result-select:checked').length;
+                    resultToolbar.style.display = compressedResults.length > 1 ? 'flex' : 'none';
+                    chkSelectAll.checked = checkboxes.length > 0 && checkedCount === checkboxes.length;
+                    chkSelectAll.indeterminate = checkedCount > 0 && checkedCount < checkboxes.length;
+                    selectAllText.textContent = `Terpilih ${checkedCount} dari ${checkboxes.length} file`;
+                    btnDownloadAll.disabled = checkedCount === 0;
+                    btnDownloadAllText.textContent = checkedCount === checkboxes.length
+                        ? 'Unduh Semua (ZIP)'
+                        : `Unduh Terpilih (${checkedCount} file, ZIP)`;
+                }
+
+                chkSelectAll.addEventListener('change', () => {
+                    resultList.querySelectorAll('.result-select').forEach(chk => {
+                        chk.checked = chkSelectAll.checked;
+                    });
+                    updateDownloadAllButton();
+                });
+
+                resultList.addEventListener('change', (event) => {
+                    if (event.target.classList.contains('result-select')) {
+                        updateDownloadAllButton();
+                    }
+                });
+
+                // Satu klik: semua file terpilih dibungkus jadi satu ZIP.
+                btnDownloadAll.addEventListener('click', async () => {
+                    const selectedIndexes = Array.from(resultList.querySelectorAll('.result-select:checked'))
+                        .map(chk => parseInt(chk.dataset.index, 10));
+                    if (selectedIndexes.length === 0) return;
+                    if (!window.JSZip) {
+                        alert('Pustaka ZIP belum siap, coba lagi sebentar.');
+                        return;
+                    }
+
+                    const originalText = btnDownloadAllText.textContent;
+                    btnDownloadAll.disabled = true;
+                    btnDownloadAllText.textContent = 'Membuat ZIP...';
+
+                    try {
+                        const zip = new JSZip();
+                        const usedNames = new Set();
+                        selectedIndexes.forEach(idx => {
+                            const item = compressedResults[idx];
+                            let name = item.name;
+                            if (usedNames.has(name)) {
+                                const dot = name.lastIndexOf('.');
+                                const base = dot > 0 ? name.slice(0, dot) : name;
+                                const ext = dot > 0 ? name.slice(dot) : '';
+                                let counter = 1;
+                                while (usedNames.has(`${base} (${counter})${ext}`)) counter++;
+                                name = `${base} (${counter})${ext}`;
+                            }
+                            usedNames.add(name);
+                            // PDF hasil kompresi sudah terkompresi, simpan apa
+                            // adanya supaya ZIP cepat dibuat.
+                            zip.file(name, item.blob, { compression: 'STORE' });
+                        });
+
+                        const zipBlob = await zip.generateAsync({ type: 'blob' });
+                        const zipUrl = window.URL.createObjectURL(zipBlob);
+                        const link = document.createElement('a');
+                        link.href = zipUrl;
+                        link.download = 'hasil-kompresi-pdf.zip';
+                        document.body.appendChild(link);
+                        link.click();
+                        link.remove();
+                        setTimeout(() => window.URL.revokeObjectURL(zipUrl), 10000);
+                    } catch (error) {
+                        console.error('Error membuat ZIP', error);
+                        alert('Gagal membuat file ZIP.');
+                    } finally {
+                        btnDownloadAllText.textContent = originalText;
+                        updateDownloadAllButton();
+                    }
+                });
 
                 // Format Bytes
                 function formatBytes(bytes, decimals = 2) {
@@ -470,8 +615,10 @@
                 if (btnReset) {
                     btnReset.addEventListener('click', () => {
                         selectedFiles = [];
+                        compressedResults = [];
                         fileList.innerHTML = '';
                         resultList.innerHTML = '';
+                        resultToolbar.style.display = 'none';
                         fileListContainer.style.display = 'none';
                         resultContainer.style.display = 'none';
                         fileInput.value = '';
@@ -604,6 +751,8 @@
                     let targetMetCount = 0;
                     let failedCount = 0;
                     resultList.innerHTML = '';
+                    compressedResults = [];
+                    resultToolbar.style.display = 'none';
 
                     // Process files sequentially to avoid freezing browser UI with heavy canvas tasks
                     for (let index = 0; index < selectedFiles.length; index++) {
@@ -624,6 +773,8 @@
 
                             completedCount++;
                             if (result.targetMet) targetMetCount++;
+                            const resultIndex = compressedResults.length;
+                            compressedResults.push({ name: 'compressed-' + file.name, blob: compressedBlob });
 
                             let statusHtml = '';
                             if (selectedMode === 'target') {
@@ -642,6 +793,7 @@
                             resItem.style.borderColor = 'rgba(0, 230, 118, 0.2)';
                             resItem.innerHTML = `
                                 <div class="file-info">
+                                    <input type="checkbox" class="result-checkbox result-select" data-index="${resultIndex}" checked aria-label="Pilih file ini untuk diunduh">
                                     <span class="material-symbols-outlined file-icon" style="color: var(--success);">task_alt</span>
                                     <div class="file-details">
                                         <h5>${file.name}</h5>
@@ -675,6 +827,7 @@
                         }
                         fileListContainer.style.display = 'none';
                         resultContainer.style.display = 'block';
+                        updateDownloadAllButton();
                         resultContainer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                         
                         selectedFiles = [];
